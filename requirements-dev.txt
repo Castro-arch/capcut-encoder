@@ -1,0 +1,4 @@
+# The app itself runs on the Python standard library only.
+# These are needed for the test suite and the helper tools in ferramentas/.
+numpy>=1.26
+Pillow>=10.0
