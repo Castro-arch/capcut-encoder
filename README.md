@@ -34,6 +34,8 @@ and keep working while they render.
 - Live preview frame, speed (× real time) and estimated finish time
 - Detects when a queued project was changed in CapCut and offers the new version
 - Missing media report (offline drives, moved files) before rendering
+- Masks with feather, rotation and invert; CapCut's blur effect; keyframe animation of
+  position, scale, rotation and opacity (linear interpolation)
 - Export presets: built-in H.264, H.265, social 1080p 30 and light 720p review, plus your own
   (codec, quality, resolution, frame rate, audio bitrate), with hardware encoding and decoding
 - Watched projects, the CapCut take on watch folders: when a watched timeline changes and then
@@ -122,7 +124,9 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 - [x] Engine: cuts, speed, reverse, crop, position and scale, layers, audio
 - [x] Desktop app with queue, tray and resumable renders
 - [x] Presets editor, watched projects, start with Windows
-- [ ] Masks, effects, animated keyframes, text and transitions
+- [x] Masks (line, mirror, circle, rectangle), blur effect, animated keyframes
+  (position, scale, rotation, opacity)
+- [ ] Text, transitions, entrance and exit animations, other video effects
 
 ## Disclaimer
 
