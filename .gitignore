@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# App runtime data (queue database, window profile, caches, instance lock)
+dados/
+
+# Test outputs and generated fixtures (rebuilt by testes/fabrica.py)
+testes/_sintetico/
+testes/saida*/
+testes/*_pecas/
+
+# Media and logs never belong in the repository
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.log
+
+# Frames captured from real projects
+testes/*.png
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
