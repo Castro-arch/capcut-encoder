@@ -81,7 +81,8 @@ class Projeto:
     def __init__(self, nome: str, w=W, h=H, fps=FPS):
         self.nome, self.w, self.h, self.fps = nome, w, h, fps
         self.tracks = []
-        self.mats = {k: [] for k in ("videos", "audios", "speeds", "canvases", "audio_fades")}
+        self.mats = {k: [] for k in ("videos", "audios", "speeds", "canvases", "audio_fades", "common_mask",
+                                               "video_effects")}
 
     def trilha(self, tipo="video", attr=0):
         t = {"id": uuid.uuid4().hex, "type": tipo, "attribute": attr, "flag": 0, "segments": []}
@@ -90,7 +91,8 @@ class Projeto:
 
     def clipe(self, trilha, caminho, origem_ini, origem_dur, destino_ini, destino_dur=None, tipo="video",
               velocidade=1.0, volume=1.0, mw=W, mh=H, escala=1.0, pos=(0.0, 0.0), rotacao=0.0,
-              recorte=None, fundo=None, reverso=False, fade=(0, 0), keyframes=None, alfa=1.0):
+              recorte=None, fundo=None, reverso=False, fade=(0, 0), keyframes=None, alfa=1.0,
+              mascara=None, desfocar=None):
         mid = uuid.uuid4().hex
         destino_dur = destino_dur if destino_dur is not None else origem_dur / velocidade
         mat = {"id": mid, "type": tipo, "path": caminho, "width": mw, "height": mh, "has_audio": tipo != "photo",
@@ -115,6 +117,21 @@ class Projeto:
                   "fade_out_duration": us(fade[1])}
             self.mats["audio_fades"].append(af)
             refs.append(af["id"])
+        if mascara:
+            # mascara = ("mirror", {"height": 0.5, ...}): o resto do config fica no padrão do CapCut
+            cfg = {"width": 1.0, "height": 1.0, "centerX": 0.0, "centerY": 0.0, "rotation": 0.0,
+                   "feather": 0.0, "expansion": 0.0, "roundCorner": 0.0, "invert": False, "aspectRatio": 1.0}
+            cfg.update(mascara[1])
+            mk = {"id": uuid.uuid4().hex, "type": "mask", "name": mascara[0], "resource_type": mascara[0],
+                  "config": cfg}
+            self.mats["common_mask"].append(mk)
+            refs.append(mk["id"])
+        if desfocar is not None:
+            ef = {"id": uuid.uuid4().hex, "type": "video_effect", "effect_id": "7399464929830423813",
+                  "name": "Desfocar", "value": 1.0,
+                  "adjust_params": [{"name": "effects_adjust_blur", "value": desfocar, "default_value": 0.5}]}
+            self.mats["video_effects"].append(ef)
+            refs.append(ef["id"])
         (self.mats["audios"] if trilha["type"] == "audio" else self.mats["videos"]).append(mat)
         trilha["segments"].append({
             "id": uuid.uuid4().hex, "material_id": mid,

@@ -16,6 +16,7 @@ import numpy as np
 from motor import leitor
 from motor.executor import Controle, renderizar
 from motor.planejador import planejar
+from motor.verificador import verificar
 from testes import fabrica as fb
 from testes.fabrica import FPS, H, TAXA, W, Projeto
 
@@ -153,6 +154,124 @@ class TesteMotor(unittest.TestCase):
         r, g, b = q[5][H // 2, 10]
         self.assertTrue(g > 180 and r < 60 and b < 60, f"fundo verde esperado, veio {r, g, b}")
         self.assertGreater(q[20][H // 2, 10].min(), 120, "fundo desfocado do quadrado branco")
+
+    def test_mascaras(self):
+        # quadrado branco 40x40 encaixado na tela 320x192 -> 192x192 no meio (x de 64 a 256)
+        casos = [
+            ("espelho", ("mirror", {"height": 0.5})),
+            ("linha", ("line", {})),
+            ("linha_180", ("line", {"rotation": 180.0})),
+            ("linha_90", ("line", {"rotation": 90.0})),
+            ("invertida", ("line", {"invert": True})),
+            ("circulo", ("circle", {"width": 0.5, "height": 0.5})),
+            ("esmaecida", ("line", {"feather": 0.5})),
+        ]
+        p = Projeto("mascaras")
+        t = p.trilha()
+        for i, (_, mk) in enumerate(casos):
+            p.clipe(t, self.m["quadrado"], 0, 0.2, i * 0.2, tipo="photo", mw=40, mh=40, mascara=mk)
+        saida, _, _ = render(p)
+        q = fb.quadros_de(saida).astype(int)
+        quadro = {nome: q[i * 6 + 3] for i, (nome, _) in enumerate(casos)}
+        cinza = lambda img, x, y: img[y, x].mean()  # noqa: E731
+        claro, escuro = (lambda v: v > 200), (lambda v: v < 40)
+
+        e = quadro["espelho"]                     # faixa de meia altura no meio
+        self.assertTrue(claro(cinza(e, 160, 96)) and escuro(cinza(e, 160, 20)) and escuro(cinza(e, 160, 175)))
+        li = quadro["linha"]                      # linha no meio, aparece a parte de cima
+        self.assertTrue(claro(cinza(li, 160, 40)) and escuro(cinza(li, 160, 150)))
+        l180 = quadro["linha_180"]                # girada: aparece a de baixo
+        self.assertTrue(escuro(cinza(l180, 160, 40)) and claro(cinza(l180, 160, 150)))
+        l90 = quadro["linha_90"]                  # 90° no sentido horário: aparece a direita
+        self.assertTrue(escuro(cinza(l90, 100, 96)) and claro(cinza(l90, 220, 96)))
+        inv = quadro["invertida"]
+        self.assertTrue(escuro(cinza(inv, 160, 40)) and claro(cinza(inv, 160, 150)))
+        c = quadro["circulo"]                     # raio de 48 px no centro
+        self.assertTrue(claro(cinza(c, 160, 96)) and escuro(cinza(c, 70, 10)) and escuro(cinza(c, 160, 150)))
+        f = quadro["esmaecida"]                   # na linha fica meio-termo; longe dela, cheio
+        self.assertTrue(90 < cinza(f, 160, 96) < 170, cinza(f, 160, 96))
+        self.assertTrue(claro(cinza(f, 160, 5)) and escuro(cinza(f, 160, 188)))
+
+    def test_efeito_desfocar(self):
+        p = Projeto("desfocar")
+        t = p.trilha()
+        p.clipe(t, self.m["metades"], 0, 0.3, 0, tipo="photo", mw=200, mh=100)
+        p.clipe(t, self.m["metades"], 0, 0.3, 0.3, tipo="photo", mw=200, mh=100, desfocar=0.5)
+        saida, _, tl = render(p)
+        self.assertEqual(verificar(tl).avisos, [], "Desfocar é reproduzido, não vira aviso")
+        q = fb.quadros_de(saida).astype(int)
+        nitido, borrado = q[4][H // 2], q[13][H // 2]
+        meio = W // 2
+        # na divisa vermelho/azul: nítido troca de uma vez, desfocado vira uma rampa larga
+        self.assertGreater(nitido[meio - 2, 0] - nitido[meio + 2, 0], 200)
+        self.assertLess(borrado[meio - 2, 0] - borrado[meio + 2, 0], 120)
+
+    @staticmethod
+    def _kf(tipo, *pontos):
+        """Keyframes no formato do CapCut: pontos = (segundos desde o início do clipe, valor)."""
+        return {"property_type": tipo, "keyframe_list": [
+            {"time_offset": fb.us(t), "values": [v], "curveType": "Line"} for t, v in pontos]}
+
+    def test_keyframes_animados(self):
+        p = Projeto("keyframes")
+        t = p.trilha()
+        # 0-1 s: anda da esquerda para a direita
+        p.clipe(t, self.m["quadrado"], 0, 1.0, 0, tipo="photo", mw=40, mh=40, escala=0.25,
+                keyframes=[self._kf("KFTypePositionX", (0, -0.5), (1, 0.5))])
+        # 1-2 s: cresce de 0,25 para 0,75 (os tempos contam do início do clipe, não da timeline)
+        p.clipe(t, self.m["quadrado"], 0, 1.0, 1.0, tipo="photo", mw=40, mh=40, escala=0.25,
+                keyframes=[self._kf("KFTypeScaleX", (0, 0.25), (1, 0.75))])
+        # 2-3 s: aparece aos poucos
+        p.clipe(t, self.m["quadrado"], 0, 1.0, 2.0, tipo="photo", mw=40, mh=40, escala=0.5,
+                keyframes=[self._kf("KFTypeAlpha", (0, 0.0), (1, 1.0))])
+        # 3-4 s: gira 90° no sentido horário (vermelho à esquerda vai para cima)
+        p.clipe(t, self.m["metades"], 0, 1.0, 3.0, tipo="photo", mw=200, mh=100, escala=0.5,
+                keyframes=[self._kf("KFTypeRotation", (0, 0.0), (0.5, 90.0))])
+        saida, _, tl = render(p)
+        self.assertEqual(verificar(tl).avisos, [], "keyframes de transformação não viram aviso")
+        q = fb.quadros_de(saida)
+
+        def centro_x(img):
+            xs0, xs1, _, _ = caixa_branca(img)
+            return (xs0 + xs1) / 2
+
+        self.assertAlmostEqual(centro_x(q[0]), W / 2 - W / 4, delta=4)
+        self.assertAlmostEqual(centro_x(q[15]), W / 2, delta=4)
+        self.assertAlmostEqual(centro_x(q[29]), W / 2 + W / 4 * 29 / 30, delta=4)
+
+        largura = lambda img: caixa_branca(img)[1] - caixa_branca(img)[0] + 1  # noqa: E731
+        self.assertAlmostEqual(largura(q[30]), H * 0.25, delta=3)
+        self.assertAlmostEqual(largura(q[45]), H * 0.50, delta=4)
+        self.assertAlmostEqual(largura(q[59]), H * 0.75 * 29 / 30 + H * 0.25 / 30, delta=5)
+
+        brilho = lambda img: int(img[H // 2, W // 2].mean())  # noqa: E731
+        self.assertLess(brilho(q[60]), 30)
+        self.assertTrue(100 < brilho(q[75]) < 160, brilho(q[75]))
+        self.assertGreater(brilho(q[89]), 230)
+
+        girado = q[110].astype(int)               # depois de 0,5 s: parado em 90°
+        vermelho = (girado[:, :, 0] > 150) & (girado[:, :, 2] < 80)
+        azul = (girado[:, :, 2] > 150) & (girado[:, :, 0] < 80)
+        self.assertLess(np.where(vermelho)[0].mean(), np.where(azul)[0].mean(), "vermelho em cima")
+        self.assertLess(np.ptp(np.where(vermelho | azul)[1]), np.ptp(np.where(vermelho | azul)[0]),
+                        "deitado virou em pé")
+
+    def test_keyframe_de_volume_animado_ainda_vira_aviso(self):
+        p = Projeto("kf_volume")
+        t = p.trilha()
+        p.clipe(t, self.m["quadrado"], 0, 0.5, 0, tipo="photo", mw=40, mh=40,
+                keyframes=[self._kf("KFTypeSaturation", (0, 0.0), (0.5, 1.0))])
+        pasta = p.salvar()
+        tl = leitor.ler_timeline(pasta, leitor.listar_timelines(pasta)[0])
+        self.assertTrue(any("keyframes" in a for a in verificar(tl).avisos))
+
+    def test_mascara_sem_suporte_vira_aviso(self):
+        p = Projeto("mascara_coracao")
+        t = p.trilha()
+        p.clipe(t, self.m["quadrado"], 0, 0.2, 0, tipo="photo", mw=40, mh=40, mascara=("heart", {}))
+        pasta = p.salvar()
+        tl = leitor.ler_timeline(pasta, leitor.listar_timelines(pasta)[0])
+        self.assertTrue(any("máscara" in a for a in verificar(tl).avisos))
 
     def test_fade_volume_e_trilha_muda(self):
         p = Projeto("audio")
