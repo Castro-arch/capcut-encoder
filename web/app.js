@@ -138,6 +138,7 @@ function desenharAdicionar() {
   const sel = $("#sel-projeto");
   sel.replaceChildren(...st.projetos.map((p) => new Option(p.nome, p.nome)));
   sel.value = st.projetoSel || "";
+  atualizarSeletores();
   const p = st.projetos.find((x) => x.nome === st.projetoSel);
   const raiz = $("#timelines");
   if (!p) { raiz.replaceChildren(); $("#sel-projeto-sub").textContent = ""; atualizarBotaoAdicionar(); return; }
@@ -644,6 +645,7 @@ function preencherConfig() {
   sel.value = c.preset in st.presets ? c.preset : "h264";
   $("#cfg-windows").checked = !!c.iniciar_com_windows;
   $("#cfg-espera").value = String(c.vigiar_espera_s || 120);
+  atualizarSeletores();
   $("#pasta-saida").textContent = pastaCurta(c.pasta_saida || "");
   $("#btn-pasta").title = `Salvar em: ${c.pasta_saida} (clique para trocar)`;
   $("#cfg-iniciar").checked = !!c.iniciar_ao_adicionar;
@@ -754,6 +756,7 @@ function editarPreset(id, duplicar = false) {
   $("#pr-resolucao").value = base.resolucao;
   $("#pr-fps").value = base.fps;
   $("#pr-audio").value = String(base.audio_kbps);
+  atualizarSeletores();
   $("#pr-erro").textContent = "";
   $("#lista-presets").hidden = true;
   $("#presets-acoes").hidden = true;
@@ -806,14 +809,180 @@ async function apagarPreset(id, nome) {
   desenharListaPresets();
 }
 
+// ================================================================ seletores no estilo do app
+// O <select> continua existindo (guarda o valor e dispara "change"); o que aparece é um botão
+// com um menu próprio. O menu é um popover: fica por cima até dos diálogos abertos.
+const CHEVRON = '<path d="m6 9 6 6 6-6"/>';
+let seletorAberto = null;
+
+function melhorarSeletor(sel) {
+  const b = el("button", "seletor-botao");
+  b.type = "button";
+  b.setAttribute("aria-haspopup", "listbox");
+  b.append(el("span"), svg(CHEVRON));
+  sel.classList.add("visual-oculto");
+  sel.tabIndex = -1;
+  sel.after(b);
+  sel._botao = b;
+  b.addEventListener("click", (ev) => { ev.preventDefault(); abrirOpcoes(sel); });
+  new MutationObserver(() => rotuloSeletor(sel)).observe(sel, { childList: true });
+  rotuloSeletor(sel);
+}
+
+function rotuloSeletor(sel) {
+  if (!sel._botao) return;
+  const o = sel.options[sel.selectedIndex];
+  sel._botao.firstChild.textContent = o ? o.text : "";
+  sel._botao.title = o ? o.text : "";
+  const rotulo = sel.closest("label")?.firstChild?.textContent?.trim();
+  sel._botao.setAttribute("aria-label", `${rotulo || "Escolher"}: ${o ? o.text : ""}`);
+}
+
+function atualizarSeletores() { $$("select").forEach(rotuloSeletor); }
+
+function abrirOpcoes(sel) {
+  const caixa = $("#opcoes");
+  caixa.replaceChildren();
+  [...sel.options].forEach((o, i) => {
+    const acao = o.value.startsWith("__");
+    if (acao && i > 0) caixa.append(el("hr"));
+    const b = el("button", acao ? "acao" : "");
+    b.type = "button";
+    b.setAttribute("role", "option");
+    b.setAttribute("aria-selected", String(i === sel.selectedIndex));
+    b.append(svg(ICONE.check), el("span", "", o.text));
+    b.title = o.text;
+    b.addEventListener("click", () => {
+      caixa.hidePopover();
+      if (sel.value !== o.value) {
+        sel.value = o.value;
+        rotuloSeletor(sel);
+        sel.dispatchEvent(new Event("change"));
+      }
+      sel._botao.focus();
+    });
+    caixa.append(b);
+  });
+  seletorAberto = sel;
+  caixa.showPopover();
+  const r = sel._botao.getBoundingClientRect();
+  const largura = Math.max(r.width, Math.min(caixa.scrollWidth, 380));
+  caixa.style.minWidth = r.width + "px";
+  caixa.style.left = Math.max(8, Math.min(r.right - largura, innerWidth - largura - 8)) + "px";
+  const h = caixa.offsetHeight;
+  caixa.style.top = (r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4) + "px";
+  (caixa.querySelector('[aria-selected="true"]') || caixa.querySelector("button"))?.focus();
+}
+
+$("#opcoes").addEventListener("keydown", (e) => {
+  const itens = $$("#opcoes button");
+  const i = itens.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const j = e.key === "ArrowDown" ? Math.min(itens.length - 1, i + 1) : Math.max(0, i - 1);
+    itens[j]?.focus();
+  } else if (e.key === "Home" || e.key === "End") {
+    e.preventDefault();
+    itens[e.key === "Home" ? 0 : itens.length - 1]?.focus();
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+    $("#opcoes").hidePopover();
+    seletorAberto?._botao.focus();
+  }
+});
+
+// ================================================================ seletor de pasta ("Salvar em")
+let pastaAtual = { caminho: "", pai: null, gravavel: true };
+const ICONE_PASTA = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>';
+const ICONE_DISCO = '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h.01"/>';
+
+async function abrirPastas() {
+  $("#pasta-erro").textContent = "";
+  $("#dlg-pasta").showModal();
+  await irPara(st.config.pasta_saida || "");
+}
+
+async function irPara(caminho) {
+  let d;
+  try {
+    d = await api("/api/pastas?caminho=" + enc(caminho));
+  } catch (e) {
+    $("#pasta-erro").textContent = e.message;
+    return;
+  }
+  pastaAtual = d;
+  const faltou = caminho && d.caminho.toLowerCase() !== caminho.replace(/[\\/]+$/, "").toLowerCase();
+  $("#pasta-erro").textContent = !faltou ? ""
+    : caminho === st.config.pasta_saida
+      ? `A pasta "${caminho.split(/[\\/]/).pop()}" ainda não existe: ela é criada quando o primeiro vídeo ficar pronto.`
+      : "Essa pasta não existe; mostrando a mais próxima.";
+  $("#pasta-erro").classList.toggle("info", faltou && caminho === st.config.pasta_saida);
+  $("#pasta-campo").value = d.caminho;
+  $("#pasta-subir").disabled = !d.pai;
+  $("#pasta-atalhos").replaceChildren(...d.atalhos.map((a) => {
+    const b = el("button", "item-nav" + (d.caminho.toLowerCase() === a.caminho.replace(/\\$/, "").toLowerCase() ? " ativo" : ""));
+    b.type = "button";
+    b.title = a.caminho;
+    const r = el("span", "com-icone");
+    r.append(svg(a.tipo === "disco" ? ICONE_DISCO : ICONE_PASTA), a.nome);
+    b.append(r);
+    b.addEventListener("click", () => irPara(a.caminho));
+    return b;
+  }));
+  const lista = $("#pasta-lista");
+  lista.replaceChildren(...d.pastas.map((nome) => {
+    const li = el("div", "linha-item");
+    li.setAttribute("role", "option");
+    li.tabIndex = 0;
+    li.append(svg(ICONE_PASTA), el("span", "corta", nome));
+    const entrar = () => irPara(d.caminho.replace(/[\\/]+$/, "") + "\\" + nome);
+    li.addEventListener("click", entrar);
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); entrar(); } });
+    return li;
+  }));
+  if (!d.pastas.length) lista.append(el("div", "vazio", "Nenhuma pasta aqui dentro. Você pode salvar nesta mesma."));
+  if (d.cortado) lista.append(el("div", "vazio", "Muitas pastas: mostrando as 500 primeiras. Cole o caminho acima."));
+  $("#pasta-usar").textContent = `Salvar em "${d.caminho.split(/[\\/]/).filter(Boolean).pop() || d.caminho}"`;
+}
+
+function novaPasta() {
+  const lista = $("#pasta-lista");
+  if (lista.querySelector("input")) return;
+  const li = el("div", "linha-item");
+  const campo = el("input", "campo");
+  campo.placeholder = "Nome da nova pasta";
+  campo.maxLength = 120;
+  li.append(svg(ICONE_PASTA), campo);
+  lista.prepend(li);
+  lista.scrollTop = 0;
+  campo.focus();
+  campo.addEventListener("keydown", async (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); li.remove(); return; }
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    try {
+      const r = await api("/api/pastas/criar", { pai: pastaAtual.caminho, nome: campo.value });
+      await irPara(r.caminho);
+    } catch (err) {
+      $("#pasta-erro").classList.remove("info");
+      $("#pasta-erro").textContent = err.message;
+    }
+  });
+}
+
 // ================================================================ início
 $$("[data-vista]").forEach((b) => b.addEventListener("click", () => mudarVista(b.dataset.vista)));
 $("#btn-recarregar").addEventListener("click", () => { st.detalhes.clear(); st.relatorios.clear(); carregarProjetos(true); });
 $("#sel-projeto").addEventListener("change", (e) => { st.projetoSel = e.target.value; desenharProjetos(); desenharAdicionar(); });
 $("#btn-adicionar").addEventListener("click", adicionar);
-$("#btn-pasta").addEventListener("click", async () => {
-  const r = await api("/api/escolher-pasta", { inicial: st.config.pasta_saida || "" });
-  if (r.pasta) await salvarConfig({ pasta_saida: r.pasta });
+$("#btn-pasta").addEventListener("click", () => abrirPastas());
+$("#pasta-subir").addEventListener("click", () => { if (pastaAtual.pai) irPara(pastaAtual.pai); });
+$("#pasta-campo").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); irPara(e.target.value); } });
+$("#pasta-nova").addEventListener("click", novaPasta);
+$("#pasta-usar").addEventListener("click", async () => {
+  if (!pastaAtual.gravavel) { $("#pasta-erro").textContent = "Não dá para salvar nesta pasta. Escolha outra."; return; }
+  await salvarConfig({ pasta_saida: pastaAtual.caminho });
+  $("#dlg-pasta").close();
 });
 $("#btn-fila").addEventListener("click", () => api(st.fila.ativo ? "/api/fila/parar" : "/api/fila/iniciar", {}));
 $("#btn-limpar").addEventListener("click", () => api("/api/fila/limpar", {}).then(sincronizar));
@@ -848,6 +1017,7 @@ $("#btn-busca").addEventListener("click", () => {
 $("#busca").addEventListener("input", (e) => { st.busca = e.target.value.trim(); desenharProjetos(); desenharTudo(); });
 window.addEventListener("focus", () => { carregarProjetos(); sincronizar(); });
 
+$$("select").forEach(melhorarSeletor);
 sincronizar().then(() => carregarProjetos());
 conectarEventos();
 atualizarPlaca();

@@ -16,7 +16,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import inicializacao, presets
+from . import inicializacao, pastas, presets
 from .biblioteca import Biblioteca
 from .fila import CONFIG_INTERNA, ESTADOS_ATIVOS, Fila
 from .trabalhador import Eventos, Trabalhador, assinatura, resumir_avisos
@@ -290,6 +290,9 @@ class _Handler(BaseHTTPRequestHandler):
             if rota == "/api/previa":
                 c = s.trabalhador.previa(int(q["id"][0]))
                 return self._arquivo(c, "image/jpeg", 3600) if c else self._json({"erro": "sem prévia"}, 404)
+            if rota == "/api/pastas":
+                caminho = (q.get("caminho") or [""])[0] or s.fila.config()["pasta_saida"]
+                return self._json({**pastas.listar(caminho), "atalhos": pastas.atalhos()})
             if rota == "/api/sistema":
                 return self._json(uso_da_placa())
             if rota == "/api/eventos":
@@ -359,8 +362,8 @@ class _Handler(BaseHTTPRequestHandler):
                 s.vigia.vigiar(corpo["projeto"], corpo.get("timelines") or [], corpo.get("preset"))
             elif rota == "/api/vigiar/parar":
                 s.vigia.parar(corpo["projeto"])
-            elif rota == "/api/escolher-pasta":
-                return self._json({"pasta": _escolher_pasta(corpo.get("inicial", ""))})
+            elif rota == "/api/pastas/criar":
+                return self._json({"caminho": pastas.criar(corpo["pai"], corpo.get("nome", ""))})
             elif m := re.fullmatch(r"/api/trabalho/(\d+)/(\w+)", rota):
                 tid, acao = int(m.group(1)), m.group(2)
                 {"pausar": lambda: tr.pausar(tid), "retomar": lambda: tr.retomar(tid),
@@ -404,23 +407,6 @@ def uso_da_placa() -> dict:
 def _mover(s: Servico, tid: int, direcao: int):
     s.fila.mover(tid, direcao)
     s.eventos.publicar("ordem", {})
-
-
-def _escolher_pasta(inicial: str) -> str | None:
-    """Abre o seletor de pastas do Windows (via PowerShell, sem dependências)."""
-    script = (
-        "Add-Type -AssemblyName System.Windows.Forms;"
-        "$d = New-Object System.Windows.Forms.FolderBrowserDialog;"
-        "$d.Description = 'Onde salvar os vídeos';"
-        f"$d.SelectedPath = '{inicial.replace(chr(39), chr(39) * 2)}';"
-        "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true;"
-        "if ($d.ShowDialog($f) -eq 'OK') { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.SelectedPath }"
-    )
-    r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script],
-                       capture_output=True, text=True, encoding="utf-8",
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    p = r.stdout.strip()
-    return p or None
 
 
 def criar_servidor(servico: Servico, porta: int = 47821) -> ThreadingHTTPServer:

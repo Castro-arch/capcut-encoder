@@ -123,6 +123,32 @@
 </div>
 
 <div id="menu" class="menu" role="menu" hidden></div>
+<div id="opcoes" class="menu opcoes" role="listbox" popover="auto"></div>
+
+<dialog id="dlg-pasta" class="dialogo largo">
+  <form method="dialog">
+    <h2>Onde salvar os vídeos</h2>
+    <div class="pasta-layout">
+      <nav id="pasta-atalhos" class="pasta-atalhos" aria-label="Atalhos"></nav>
+      <div class="pasta-direita">
+        <div class="pasta-caminho">
+          <button id="pasta-subir" class="btn-icone mini" type="button" title="Pasta de cima" aria-label="Pasta de cima">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+          <input id="pasta-campo" class="campo" type="text" spellcheck="false" aria-label="Caminho da pasta" title="Cole um caminho e aperte Enter">
+        </div>
+        <div id="pasta-lista" class="lista cartao pasta-lista" role="listbox" aria-label="Pastas"></div>
+        <p id="pasta-erro" class="erro-txt" role="alert"></p>
+      </div>
+    </div>
+    <div class="dialogo-acoes">
+      <button class="link" type="button" id="pasta-nova">Nova pasta</button>
+      <span class="cresce"></span>
+      <button class="link" value="cancelar">Cancelar</button>
+      <button class="btn-branco" type="button" id="pasta-usar">Salvar aqui</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="dlg-config" class="dialogo">
   <form method="dialog">

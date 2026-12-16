@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from app.servidor import Servico, criar_servidor
@@ -236,6 +237,34 @@ class TestApp(unittest.TestCase):
         cfg = self.req("/api/estado")["config"]
         self.assertNotIn("x", cfg["presets"])
         self.assertNotEqual(cfg["preset"], "nao-existe")
+
+    # ---------- seletor de pasta ----------
+    def test_navegar_e_criar_pasta(self):
+        base = os.path.join(self.tmp, "navegar")
+        os.makedirs(os.path.join(base, "b pasta"))
+        os.makedirs(os.path.join(base, "A pasta"))
+        open(os.path.join(base, "arquivo.txt"), "w").close()
+        d = self.req("/api/pastas?caminho=" + urllib.parse.quote(base))
+        self.assertEqual(d["caminho"], base)
+        self.assertEqual(d["pastas"], ["A pasta", "b pasta"])            # só pastas, em ordem sem caixa
+        self.assertEqual(d["pai"], self.tmp)
+        self.assertTrue(d["gravavel"])
+        self.assertTrue(any(a["tipo"] == "disco" for a in d["atalhos"]))
+        # caminho que não existe mostra a pasta mais próxima que existe
+        sumida = self.req("/api/pastas?caminho=" + urllib.parse.quote(os.path.join(base, "nao", "existe")))
+        self.assertEqual(sumida["caminho"], base)
+        # sem caminho, abre a pasta de saída atual (ou a mais próxima dela)
+        self.assertTrue(self.req("/api/pastas")["caminho"].startswith(self.tmp))
+
+        r = self.req("/api/pastas/criar", {"pai": base, "nome": "  Reels prontos  "})
+        self.assertEqual(r["caminho"], os.path.join(base, "Reels prontos"))
+        self.assertTrue(os.path.isdir(r["caminho"]))
+        for nome, trecho in (("Reels prontos", "Já existe"), ("a/b", "não pode ter"), ("CON", "não pode ter"),
+                             ("", "Dê um nome")):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.req("/api/pastas/criar", {"pai": base, "nome": nome})
+            self.assertEqual(e.exception.code, 400)
+            self.assertIn(trecho, json.load(e.exception)["erro"])
 
     # ---------- projetos vigiados ----------
     def test_projeto_vigiado_entra_sozinho_depois_de_parar_de_mudar(self):

@@ -234,3 +234,36 @@ button.opcao:hover { background: #292929; }
 ::-webkit-scrollbar-thumb { background: #2c2c2c; border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .link.perigo { color: var(--erro); }
+
+/* ---------- seletor no estilo do app (substitui o <select> nativo) ---------- */
+.seletor-botao {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; max-width: 62%;
+  border: 0; background: transparent; color: var(--suave); font-size: 13px; padding: 4px 0; border-radius: 8px;
+}
+.seletor-botao:hover { color: var(--texto); }
+.seletor-botao:focus-visible { outline: 2px solid #5a5a5a; outline-offset: 2px; }
+.seletor-botao span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seletor-botao svg { width: 14px; height: 14px; color: var(--fraco); }
+.seletor .seletor-botao { max-width: none; width: 100%; justify-content: space-between; color: var(--texto); font-weight: 500; padding: 0; }
+.opcoes:not(:popover-open) { display: none; }
+.opcoes[popover] { inset: auto; margin: 0; position: fixed; max-height: min(420px, 70vh); overflow-y: auto; max-width: 380px; color: var(--texto); }
+.opcoes button { display: flex; align-items: center; gap: 10px; }
+.opcoes button span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opcoes button svg { width: 14px; height: 14px; visibility: hidden; color: var(--texto); stroke-width: 2.5; }
+.opcoes button[aria-selected="true"] svg { visibility: visible; }
+.opcoes button.acao { color: var(--suave); }
+
+/* ---------- seletor de pasta ---------- */
+.pasta-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; }
+.pasta-atalhos { display: flex; flex-direction: column; gap: 2px; }
+.pasta-atalhos .item-nav { min-height: 32px; font-size: 12.5px; }
+.pasta-direita { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pasta-caminho { display: flex; align-items: center; gap: 6px; }
+.pasta-caminho .campo { height: 34px; font-size: 12.5px; }
+.pasta-lista { height: 280px; overflow-y: auto; }
+.pasta-lista .linha-item { min-height: 36px; padding: 4px 12px; gap: 10px; cursor: pointer; font-size: 13px; border-top-color: #222; }
+.pasta-lista .linha-item:hover { background: #222; }
+.pasta-lista .linha-item svg { width: 15px; height: 15px; color: var(--fraco); }
+.pasta-lista .linha-item input { flex: 1; height: 28px; font-size: 13px; }
+.dialogo-acoes .cresce { flex: 1; }
+.erro-txt.info { color: var(--fraco); }
