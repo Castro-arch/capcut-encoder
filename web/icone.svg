@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="36 32 440 440" role="img" aria-label="Ícone do CapCut Encoder">
+  <defs>
+    <linearGradient id="corpo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf9f5"></stop><stop offset="1" stop-color="#d9d3c8"></stop></linearGradient>
+    <linearGradient id="borda" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"></stop><stop offset=".5" stop-color="#ffffff" stop-opacity="0"></stop></linearGradient>
+    <linearGradient id="moldura" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3c"></stop><stop offset="1" stop-color="#18181a"></stop></linearGradient>
+    <radialGradient id="tela" cx=".5" cy=".42" r=".75"><stop offset="0" stop-color="#d8ff7a"></stop><stop offset="1" stop-color="#8fd23f"></stop></radialGradient>
+    <linearGradient id="botao" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4a4d"></stop><stop offset="1" stop-color="#1c1c1e"></stop></linearGradient>
+    <linearGradient id="encaixe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfc8bb"></stop><stop offset="1" stop-color="#ebe6dd"></stop></linearGradient>
+    <pattern id="linhas" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="3" fill="#ffffff" fill-opacity=".10"></rect></pattern>
+    <filter id="sombra" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".45"></feDropShadow></filter>
+  </defs>
+
+  <rect x="40" y="36" width="432" height="432" rx="118" fill="url(#corpo)"></rect>
+  <rect x="41.5" y="37.5" width="429" height="429" rx="116.5" fill="none" stroke="url(#borda)" stroke-width="3"></rect>
+
+  <rect x="84" y="80" width="344" height="226" rx="52" fill="#e6e0d5"></rect>
+  <rect x="94" y="90" width="324" height="206" rx="44" fill="url(#moldura)"></rect>
+  <rect x="110" y="106" width="292" height="174" rx="30" fill="url(#tela)"></rect>
+  <rect x="110" y="106" width="292" height="174" rx="30" fill="url(#linhas)"></rect>
+  <rect x="122" y="114" width="268" height="40" rx="20" fill="#ffffff" fill-opacity=".16"></rect>
+
+  <g fill="#2e6a1c">
+    <rect x="210" y="127" width="9.5" height="99"></rect>
+    <rect x="219" y="127" width="9.5" height="99"></rect>
+    <rect x="228" y="136" width="9.5" height="81"></rect>
+    <rect x="237" y="136" width="9.5" height="81"></rect>
+    <rect x="246" y="145" width="9.5" height="63"></rect>
+    <rect x="255" y="145" width="9.5" height="63"></rect>
+    <rect x="264" y="154" width="9.5" height="45"></rect>
+    <rect x="273" y="154" width="9.5" height="45"></rect>
+    <rect x="282" y="163" width="9.5" height="27"></rect>
+    <rect x="291" y="163" width="9.5" height="27"></rect>
+    <rect x="300" y="172" width="9.5" height="9"></rect>
+    <rect x="309" y="172" width="9.5" height="9"></rect>
+  </g>
+  <g>
+    <rect x="164" y="246" width="184" height="12" fill="#2e6a1c" fill-opacity=".25"></rect>
+    <rect x="164" y="246" width="120" height="12" fill="#2e6a1c"></rect>
+  </g>
+  <g fill="#2e6a1c">
+    <rect x="132" y="130" width="8" height="8"></rect><rect x="140" y="138" width="8" height="8"></rect><rect x="132" y="146" width="8" height="8"></rect><rect x="124" y="138" width="8" height="8"></rect>
+  </g>
+
+  <rect x="112" y="344" width="132" height="22" rx="11" fill="url(#encaixe)"></rect>
+  <rect x="112" y="380" width="92" height="22" rx="11" fill="url(#encaixe)"></rect>
+  <circle cx="128" cy="428" r="7" fill="#8fd23f"></circle>
+  <circle cx="128" cy="428" r="12" fill="#8fd23f" fill-opacity=".25"></circle>
+
+  <circle cx="356" cy="392" r="60" fill="url(#encaixe)"></circle>
+  <circle cx="356" cy="388" r="46" fill="url(#botao)"></circle>
+  <circle cx="356" cy="388" r="44.5" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="3"></circle>
+  <path d="M356 366v34M341 387l15 15 15-15" fill="none" stroke="#d8ff7a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path d="M338 412h36" stroke="#d8ff7a" stroke-width="9" stroke-linecap="round"></path>
+</svg>

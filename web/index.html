@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="token" content="{{TOKEN}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CapCut Encoder</title>
+<link rel="icon" href="/web/icone.png">
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ barra lateral ============ -->
+  <nav class="lateral painel" aria-label="Navegação">
+    <div class="marca"><img src="/web/icone.png" alt=""><span>CapCut Encoder</span></div>
+
+    <div class="grupo">
+      <div class="grupo-titulo">Biblioteca</div>
+      <button class="item-nav ativo" type="button" data-vista="fila"><span>Fila</span><span class="contagem" id="n-fila">0</span></button>
+      <button class="item-nav" type="button" data-vista="feitos"><span>Concluídos</span><span class="contagem" id="n-feitos">0</span></button>
+      <button class="item-nav" type="button" data-vista="avisos"><span>Com avisos</span><span class="contagem" id="n-avisos">0</span></button>
+    </div>
+
+    <div class="grupo cresce">
+      <div class="grupo-titulo linha">
+        <span>Projetos do CapCut</span>
+        <button id="btn-recarregar" class="btn-icone mini" type="button" title="Recarregar projetos" aria-label="Recarregar projetos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>
+        </button>
+      </div>
+      <div id="projetos" class="projetos"></div>
+    </div>
+
+    <div class="cartao-placa" id="placa" hidden>
+      <div class="linha"><span class="forte">Placa de vídeo</span><span id="placa-pct" class="fraco">0%</span></div>
+      <div class="trilho"><div id="placa-barra" class="enche"></div></div>
+      <div id="placa-txt" class="fraco pequeno"></div>
+    </div>
+    <button id="btn-config" class="item-nav" type="button">
+      <span class="com-icone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Configurações</span>
+    </button>
+  </nav>
+
+  <!-- ============ centro ============ -->
+  <main class="centro">
+    <div id="aviso-desligar" class="faixa" hidden>
+      <span>O PC vai desligar em 2 minutos porque a fila terminou.</span>
+      <button id="btn-nao-desligar" class="btn-branco pequeno" type="button">Não desligar</button>
+    </div>
+
+    <header class="barra">
+      <div class="titulos">
+        <h1 id="titulo">Fila</h1>
+        <div id="subtitulo" class="fraco pequeno">Fila vazia</div>
+      </div>
+      <div class="segmentos" role="group" aria-label="Exibir">
+        <button type="button" class="seg ativo" data-vista="fila">Fila</button>
+        <button type="button" class="seg" data-vista="feitos">Concluídos</button>
+      </div>
+      <div class="busca-caixa" id="busca-caixa">
+        <input id="busca" type="search" placeholder="Buscar" aria-label="Buscar projeto ou vídeo">
+        <button id="btn-busca" class="btn-icone" type="button" aria-label="Buscar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+      </div>
+      <button id="btn-fila" class="btn-branco" type="button">Iniciar fila</button>
+    </header>
+
+    <section id="atual" class="cartao atual" aria-label="Renderizando agora" hidden>
+      <div class="miniatura grande"><img id="atual-img" alt=""><span id="atual-dur" class="pilula-escura"></span></div>
+      <div class="atual-info">
+        <span id="atual-selo" class="selo-verde"><i></i>Renderizando</span>
+        <div id="atual-titulo" class="atual-titulo"></div>
+        <div id="atual-meta" class="fraco pequeno corta"></div>
+        <div class="trilho grosso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso" id="atual-barra-caixa"><div id="atual-barra" class="enche"></div></div>
+        <div class="linha pequeno suave"><span id="atual-vel"></span><span id="atual-falta"></span></div>
+        <div id="atual-alertas" class="alertas"></div>
+      </div>
+      <div class="atual-acoes">
+        <button id="atual-pausar" class="btn-redondo" type="button" aria-label="Pausar"></button>
+        <button id="atual-cancelar" class="btn-redondo" type="button" aria-label="Cancelar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section id="sec-seguir" aria-label="A seguir">
+      <h2 class="secao-titulo" id="seguir-titulo">A seguir</h2>
+      <div id="lista-seguir" class="lista cartao"></div>
+    </section>
+
+    <section id="sec-feitos" aria-label="Concluídos">
+      <div class="secao-titulo linha">
+        <h2 id="feitos-titulo">Concluídos hoje</h2>
+        <button id="btn-limpar" class="link" type="button">Limpar</button>
+      </div>
+      <div id="lista-feitos" class="lista cartao"></div>
+    </section>
+  </main>
+
+  <!-- ============ adicionar ============ -->
+  <aside class="adicionar painel" aria-labelledby="t-adicionar">
+    <h2 id="t-adicionar">Adicionar à fila</h2>
+    <label class="seletor">
+      <span class="visual-oculto">Projeto</span>
+      <select id="sel-projeto"></select>
+      <span id="sel-projeto-sub" class="fraco mini-txt"></span>
+    </label>
+    <div id="timelines" class="timelines"></div>
+    <div class="grupo-opcoes">
+      <label class="opcao">Formato<select id="sel-preset"></select></label>
+      <button type="button" class="opcao" id="btn-pasta"><span>Salvar em</span><span id="pasta-saida" class="suave corta"></span></button>
+      <label class="opcao">Começar na hora<input type="checkbox" role="switch" id="cfg-iniciar" class="interruptor"></label>
+    </div>
+    <div class="cresce"></div>
+    <button id="btn-adicionar" class="btn-branco largo" type="button" disabled>Escolha as timelines</button>
+  </aside>
+</div>
+
+<div id="menu" class="menu" role="menu" hidden></div>
+
+<dialog id="dlg-config" class="dialogo">
+  <form method="dialog">
+    <h2>Configurações</h2>
+    <div class="grupo-opcoes">
+      <label class="opcao">Avisar quando um vídeo ficar pronto<input type="checkbox" role="switch" id="cfg-notificar" class="interruptor"></label>
+      <label class="opcao">Desligar o PC quando a fila terminar<input type="checkbox" role="switch" id="cfg-desligar" class="interruptor"></label>
+    </div>
+    <p class="fraco pequeno">Fechar a janela não para os renders: o app continua no ícone perto do relógio.</p>
+    <div class="dialogo-acoes"><button class="btn-branco" value="ok">Fechar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-relatorio" class="dialogo">
+  <form method="dialog">
+    <h2 id="rel-titulo">Relatório</h2>
+    <div id="rel-corpo"></div>
+    <div class="dialogo-acoes"><button class="btn-branco" value="ok">Fechar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-nome" class="dialogo">
+  <form method="dialog" id="form-nome">
+    <h2>Nome do arquivo</h2>
+    <input id="campo-nome" class="campo" type="text" aria-label="Nome do arquivo" required>
+    <div class="dialogo-acoes">
+      <button class="link" value="cancelar" type="button" id="nome-cancelar">Cancelar</button>
+      <button class="btn-branco" value="ok">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-confirmar" class="dialogo">
+  <form method="dialog">
+    <h2 id="conf-titulo">Cancelar render?</h2>
+    <p id="conf-texto" class="suave"></p>
+    <div class="dialogo-acoes">
+      <button class="link" value="nao">Voltar</button>
+      <button class="btn-branco" value="sim" id="conf-sim">Cancelar render</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/web/app.js"></script>
+</body>
+</html>
