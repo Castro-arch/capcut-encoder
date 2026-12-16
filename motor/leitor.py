@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .modelo import Clipe, Midia, Timeline, Transformacao, Trilha
+from .modelo import Clipe, Mascara, Midia, Timeline, Transformacao, Trilha
 
 PASTA_PADRAO = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CapCut", "User Data",
                             "Projects", "com.lveditor.draft")
@@ -115,9 +115,27 @@ def _neutro(chave: str, m: dict) -> bool:
     return chave in _NEUTROS
 
 
-# keyframes com valor constante viram ajuste fixo; os que variam ainda não são reproduzidos
+# keyframes: constantes viram ajuste fixo; os que variam animam a transformação do clipe
 _KF_TRANSF = {"KFTypeScaleX": "escala_x", "KFTypeScaleY": "escala_y", "KFTypePositionX": "pos_x",
               "KFTypePositionY": "pos_y", "KFTypeRotation": "rotacao", "KFTypeAlpha": "opacidade"}
+
+
+# efeitos de vídeo que o motor reproduz, pelo id do CapCut (o nome muda com o idioma)
+_EFEITO_DESFOCAR = {"7399464929830423813"}
+
+_TIPOS_MASCARA = {"line": "linha", "mirror": "espelho", "circle": "circulo", "rectangle": "retangulo"}
+
+
+def _mascara(m: dict) -> Mascara | None:
+    """Máscara do CapCut -> Mascara. None para os formatos que o motor ainda não desenha."""
+    tipo = _TIPOS_MASCARA.get(m.get("resource_type", ""))
+    cfg = m.get("config") or {}
+    if tipo is None or cfg.get("expansion") or cfg.get("roundCorner"):
+        return None
+    return Mascara(tipo, float(cfg.get("centerX", 0.0)), float(cfg.get("centerY", 0.0)),
+                   float(cfg.get("width", 1.0)), float(cfg.get("height", 1.0)),
+                   float(cfg.get("rotation", 0.0)), float(cfg.get("feather", 0.0)),
+                   bool(cfg.get("invert", False)))
 
 
 def _aplicar_keyframes(s: dict, clipe: Clipe) -> None:
@@ -128,7 +146,16 @@ def _aplicar_keyframes(s: dict, clipe: Clipe) -> None:
         if not valores:
             continue
         if max(valores) - min(valores) > 1e-6:
-            clipe.nao_suportado.append(f"animação por keyframes ({tipo.replace('KFType', '')})")
+            if tipo not in _KF_TRANSF:
+                clipe.nao_suportado.append(f"animação por keyframes ({tipo.replace('KFType', '')})")
+                continue
+            pontos = sorted((int(kf.get("time_offset", 0)), kf["values"][0])
+                            for kf in k.get("keyframe_list", []) if kf.get("values"))
+            clipe.animacao[_KF_TRANSF[tipo]] = pontos
+            setattr(clipe.transf, _KF_TRANSF[tipo], pontos[0][1])
+            if tipo == "KFTypeScaleX" and s.get("uniform_scale", {}).get("on", True):
+                clipe.animacao["escala_y"] = pontos
+                clipe.transf.escala_y = pontos[0][1]
             continue
         v = valores[0]
         if tipo in _KF_TRANSF:
@@ -219,6 +246,13 @@ def ler_timeline(info_projeto: InfoProjeto | str, info_tl: InfoTimeline) -> Time
                 if chave == "audio_fades":
                     clipe.fade_in = int(m.get("fade_in_duration", 0) or 0)
                     clipe.fade_out = int(m.get("fade_out_duration", 0) or 0)
+                elif chave == "video_effects" and m.get("effect_id") in _EFEITO_DESFOCAR:
+                    ajustes = {a.get("name"): a.get("value") for a in m.get("adjust_params") or []}
+                    clipe.desfoque = float(ajustes.get("effects_adjust_blur", 0.5) or 0) * float(m.get("value", 1.0))
+                elif chave == "common_mask":
+                    clipe.mascara = _mascara(m)
+                    if clipe.mascara is None:
+                        clipe.nao_suportado.append(f"máscara ({m.get('name') or m.get('resource_type')})")
                 elif chave == "canvases" and not _neutro(chave, m):
                     if m.get("type") == "canvas_blur" and m.get("blur"):
                         clipe.fundo = ("desfoque", float(m["blur"]))

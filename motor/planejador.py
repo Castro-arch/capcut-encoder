@@ -10,11 +10,14 @@ parâmetros e juntadas sem recodificar (concat). Dois caminhos:
 """
 from __future__ import annotations
 
+import hashlib
+import math
 import os
+import subprocess
 from dataclasses import dataclass, field
 from fractions import Fraction
 
-from .modelo import Clipe, Midia, Timeline
+from .modelo import Clipe, Mascara, Midia, Timeline
 from .sonda import InfoMidia, registrar, sondar
 
 TAXA_AUDIO = 48000
@@ -88,17 +91,36 @@ def _base(sem_progresso: bool = False) -> list[str]:
     return a
 
 
-def _tamanho_encaixe(tl: Timeline, c: Clipe) -> tuple[int, int]:
+def _tamanho_encaixe(tl: Timeline, c: Clipe, escala: tuple[float, float] | None = None) -> tuple[int, int]:
     """Tamanho do clipe na tela: 'encaixar' (como o CapCut) x escala do clipe."""
+    ex, ey = escala if escala else (c.transf.escala_x, c.transf.escala_y)
     info = sondar(c.midia.caminho)
     mw, mh = info.largura or c.midia.largura, info.altura or c.midia.altura
     if c.recorte:
         x0, y0, x1, y1 = c.recorte
         mw, mh = mw * (x1 - x0), mh * (y1 - y0)
     k = min(tl.largura / mw, tl.altura / mh)
-    w = max(2, int(round(mw * k * abs(c.transf.escala_x) / 2)) * 2)
-    h = max(2, int(round(mh * k * abs(c.transf.escala_y) / 2)) * 2)
+    w = max(2, int(round(mw * k * abs(ex) / 2)) * 2)
+    h = max(2, int(round(mh * k * abs(ey) / 2)) * 2)
     return w, h
+
+
+def _expr_tempo(pontos: list[tuple[int, float]], inicio_s: float, var: str) -> str:
+    """Keyframes -> expressão do FFmpeg em função do tempo da peça (interpolação linear).
+
+    inicio_s: onde o clipe começa, em segundos desde o início da peça (pode ser negativo).
+    Antes do primeiro keyframe vale o primeiro; depois do último, o último (como no CapCut).
+    """
+    pts = [(inicio_s + off / 1e6, v) for off, v in pontos]
+    expr = f"{pts[-1][1]:.6f}"
+    for (t0, v0), (t1, v1) in reversed(list(zip(pts, pts[1:]))):
+        if t1 - t0 > 1e-9:
+            expr = f"if(lt({var},{t1:.6f}),{v0:.6f}+({v1 - v0:.6f})*({var}-{t0:.6f})/{t1 - t0:.6f},{expr})"
+    return f"if(lt({var},{pts[0][0]:.6f}),{pts[0][1]:.6f},{expr})"
+
+
+def _par(x: float) -> int:
+    return max(2, int(round(x / 2)) * 2)
 
 
 def _clipe_simples(tl: Timeline, c: Clipe) -> bool:
@@ -174,7 +196,7 @@ def planejar(tl: Timeline, pasta_trabalho: str, cod: Codificacao | None = None) 
         elif rota == "gpu":
             args = _peca_gpu(tl, c, a, b)
         else:
-            args = _peca_compor(tl, camadas, a, b)
+            args = _peca_compor(tl, camadas, a, b, pasta_trabalho)
         args += cod.args_video() + ["-an", "-r", _fps_str(fps),
                                     "-video_track_timescale", _timescale(fps), saida]
         p.pecas_video.append(Peca("video", n, saida, args, quadros=b - a, rota=rota, q_ini=a, q_fim=b))
@@ -233,7 +255,7 @@ def _cor_hex(cor: str) -> str:
 def refazer_compondo(p: Plano, peca: Peca) -> Peca:
     """Plano B de uma peça (ex.: a GPU entregou quadros a menos): compõe na CPU."""
     tl = p.timeline
-    args = _peca_compor(tl, p.camadas, peca.q_ini, peca.q_fim)
+    args = _peca_compor(tl, p.camadas, peca.q_ini, peca.q_fim, p.pasta_trabalho)
     args += p.cod.args_video() + ["-an", "-r", _fps_str(tl.fps),
                                   "-video_track_timescale", _timescale(tl.fps), peca.caminho_saida]
     return Peca("video", peca.indice, peca.caminho_saida, args, peca.quadros, rota="compor",
@@ -263,18 +285,67 @@ def _peca_gpu(tl: Timeline, c: Clipe, a: int, b: int) -> list[str]:
                       "-map", "0:v:0", "-vf", ",".join(vf), "-frames:v", str(b - a)]
 
 
-def _peca_compor(tl: Timeline, camadas: list[tuple[int, Clipe]], a: int, b: int) -> list[str]:
+def _expr_mascara(m: Mascara, w: int, h: int) -> str:
+    """Expressão do geq: 255 onde o clipe aparece, 0 onde some, rampa na borda esmaecida.
+
+    Coordenadas do CapCut: centro em metades do clipe (y para cima), tamanhos em fração
+    do clipe, rotação no sentido horário. 'd' é a distância (px) até a borda, positiva
+    do lado visível; a borda suave tem largura proporcional ao esmaecer.
+    """
+    cx = w / 2 + m.centro_x * w / 2
+    cy = h / 2 - m.centro_y * h / 2
+    th = math.radians(m.rotacao)
+    c, s = math.cos(th), math.sin(th)
+    px, py = f"(X-{cx:.4f})", f"({cy:.4f}-Y)"
+    lx = f"({px}*{c:.6f}-{py}*{s:.6f})"
+    ly = f"({px}*{s:.6f}+{py}*{c:.6f})"
+    meia_l, meia_a = max(1.0, m.largura * w / 2), max(1.0, m.altura * h / 2)
+    if m.tipo == "linha":
+        d = ly
+    elif m.tipo == "espelho":
+        d = f"({meia_a:.4f}-abs({ly}))"
+    elif m.tipo == "retangulo":
+        d = f"min({meia_l:.4f}-abs({lx}),{meia_a:.4f}-abs({ly}))"
+    else:   # círculo / elipse
+        d = f"((1-hypot({lx}/{meia_l:.4f},{ly}/{meia_a:.4f}))*{min(meia_l, meia_a):.4f})"
+    borda = max(1.0, m.esmaecer * min(w, h) * 0.5)
+    alfa = f"clip(0.5+{d}/{borda:.4f},0,1)"
+    if m.inverter:
+        alfa = f"(1-{alfa})"
+    return f"255*{alfa}"
+
+
+def _arquivo_mascara(pasta: str, m: Mascara, w: int, h: int) -> str:
+    """Desenha a máscara uma vez (imagem em tons de cinza do tamanho do clipe na tela)."""
+    chave = hashlib.sha1(repr((m, w, h)).encode()).hexdigest()[:12]
+    caminho = os.path.join(pasta, f"mascara_{chave}.png")
+    if not os.path.exists(caminho):
+        os.makedirs(pasta, exist_ok=True)
+        tmp = caminho + ".tmp.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=black:s={w}x{h}:d=1",
+                        "-vf", f"format=gray,geq=lum='{_expr_mascara(m, w, h)}'", "-frames:v", "1", tmp],
+                       check=True, capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        os.replace(tmp, caminho)
+    return caminho
+
+
+def _peca_compor(tl: Timeline, camadas: list[tuple[int, Clipe]], a: int, b: int,
+                 pasta: str) -> list[str]:
     W, H = tl.largura, tl.altura
     dur_peca = tl.tempo(b) - tl.tempo(a)
     args = _base() + ["-f", "lavfi", "-i",
                       f"color=c=black:s={W}x{H}:r={_fps_str(tl.fps)}:d={_seg(dur_peca + Fraction(1, 10))}"]
     filtros = []
     atual = "[0:v]"
-    k = 0
+    k = 0           # camada (rótulos dos filtros)
+    n = 0           # entrada do FFmpeg (0 = fundo preto)
     for _, c in camadas:
         if not (tl.quadros(c.destino_inicio) < b and tl.quadros(c.destino_fim) > a):
             continue
         k += 1
+        n += 1
+        i_clipe = n
         ss, atraso = _origem_em(tl, c, a)
         fim_local = min(tl.tempo(b), Fraction(c.destino_fim, 1_000_000)) - tl.tempo(a)
         dur_local = fim_local - atraso
@@ -287,8 +358,19 @@ def _peca_compor(tl: Timeline, camadas: list[tuple[int, Clipe]], a: int, b: int)
             if info.decodifica_na_gpu:
                 args += ["-hwaccel", "cuda"]
             args += ["-ss", _seg(ss), "-t", _seg(dur_local * vel + Fraction(1, 2)), "-i", c.midia.caminho]
-        w, h = _tamanho_encaixe(tl, c)
         tr = c.transf
+        anim = c.animacao
+        inicio_s = float(Fraction(c.destino_inicio, 1_000_000) - tl.tempo(a))
+        def val(prop: str, estatico: float, var: str = "t") -> str:  # noqa: E306
+            return _expr_tempo(anim[prop], inicio_s, var) if prop in anim else f"{estatico:.6f}"
+        escala_anim = "escala_x" in anim or "escala_y" in anim
+        if escala_anim:
+            w1, h1 = _tamanho_encaixe(tl, c, (1.0, 1.0))
+            mx = max([abs(v) for _, v in anim.get("escala_x", [])] or [abs(tr.escala_x)])
+            my = max([abs(v) for _, v in anim.get("escala_y", [])] or [abs(tr.escala_y)])
+            w, h = _par(w1 * mx), _par(h1 * my)
+        else:
+            w, h = _tamanho_encaixe(tl, c)
         f = ["setpts=PTS-STARTPTS"]
         if abs(c.velocidade - 1) > 1e-6:
             f.append(f"setpts=PTS/{c.velocidade:.6f}")
@@ -302,7 +384,7 @@ def _peca_compor(tl: Timeline, camadas: list[tuple[int, Clipe]], a: int, b: int)
         if c.fundo:
             # fundo do CapCut: preenche a tela atrás do clipe (cor ou o próprio vídeo desfocado)
             f.append(f"split=2[t{k}][g{k}]")
-            filtros.append(f"[{k}:v]" + ",".join(f))
+            filtros.append(f"[{i_clipe}:v]" + ",".join(f))
             g = [f"scale={W}:{H}:force_original_aspect_ratio=increase", f"crop={W}:{H}"]
             if c.fundo[0] == "cor":
                 g.append(f"drawbox=x=0:y=0:w=iw:h=ih:color={_cor_hex(str(c.fundo[1]))}@1:t=fill")
@@ -315,23 +397,51 @@ def _peca_compor(tl: Timeline, camadas: list[tuple[int, Clipe]], a: int, b: int)
             atual = f"[ob{k}]"
             entrada, f = f"[t{k}]", []
         else:
-            entrada = f"[{k}:v]"
+            entrada = f"[{i_clipe}:v]"
         f.append(f"scale={w}:{h}:flags=bicubic")
+        if c.desfoque > 0:
+            # "Desfocar" do CapCut: intensidade proporcional ao tamanho do clipe na tela
+            f.append(f"gblur=sigma={max(0.5, c.desfoque * 0.03 * max(w, h)):.2f}")
         if tr.espelhar_h or tr.escala_x < 0:
             f.append("hflip")
         if tr.espelhar_v or tr.escala_y < 0:
             f.append("vflip")
         f.append("format=yuva420p")
-        if abs(tr.rotacao) > 1e-6:
+        if c.mascara:
+            # a máscara acompanha o clipe: aplicada antes de girar e posicionar
+            n += 1
+            args += ["-loop", "1", "-framerate", _fps_str(tl.fps), "-t", _seg(dur_local + Fraction(1, 2)),
+                     "-i", _arquivo_mascara(pasta, c.mascara, w, h)]
+            filtros.append(entrada + ",".join(f) + f"[pm{k}]")
+            # mesmo tempo do clipe (começa no mesmo instante da peça), senão o alphamerge desencontra
+            filtros.append(f"[{n}:v]format=gray,trim=duration={_seg(dur_local)},"
+                           f"setpts=PTS-STARTPTS+{_seg(atraso)}/TB[mk{k}]")
+            filtros.append(f"[pm{k}][mk{k}]alphamerge[am{k}]")
+            entrada, f = f"[am{k}]", []
+        if escala_anim:
+            # encolhe a partir do tamanho máximo e devolve a um quadro fixo transparente
+            # (os filtros seguintes não aceitam tamanho mudando no meio do vídeo)
+            fx = f"abs({val('escala_x', tr.escala_x)})/{mx:.6f}"
+            fy = f"abs({val('escala_y', tr.escala_y)})/{my:.6f}"
+            f.append(f"scale=w='max(2,trunc({w}*{fx}/2)*2)':h='max(2,trunc({h}*{fy}/2)*2)':eval=frame")
+            f.append(f"pad={w}:{h}:'(ow-iw)/2':'(oh-ih)/2':color=black@0:eval=frame")
+        if "rotacao" in anim:
+            ang = f"({val('rotacao', tr.rotacao)})*PI/180"
+            diag = _par(math.hypot(w, h))
+            f.append(f"rotate='{ang}':ow={diag}:oh={diag}:c=black@0")
+        elif abs(tr.rotacao) > 1e-6:
             ang = f"{tr.rotacao:.4f}*PI/180"
-            f.append(f"rotate={ang}:ow=rotw({ang}):oh=roth({ang}):c=none")
-        if tr.opacidade < 1 - 1e-6:
+            f.append(f"rotate={ang}:ow=rotw({ang}):oh=roth({ang}):c=black@0")
+        if "opacidade" in anim:
+            f.append(f"geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':"
+                     f"a='alpha(X,Y)*clip({val('opacidade', tr.opacidade, 'T')},0,1)'")
+        elif tr.opacidade < 1 - 1e-6:
             f.append(f"colorchannelmixer=aa={tr.opacidade:.4f}")
-        filtros.append(entrada + ",".join(f) + f"[c{k}]")
+        filtros.append(entrada + (",".join(f) or "null") + f"[c{k}]")
         # posição: centro da tela + deslocamento em metades da tela (y do CapCut cresce para cima)
-        x = f"(W-w)/2+({tr.pos_x:.6f})*W/2"
-        y = f"(H-h)/2-({tr.pos_y:.6f})*H/2"
-        filtros.append(f"{atual}[c{k}]overlay=x={x}:y={y}:eof_action=pass:format=auto[o{k}]")
+        x = f"'(W-w)/2+({val('pos_x', tr.pos_x)})*W/2'"
+        y = f"'(H-h)/2-({val('pos_y', tr.pos_y)})*H/2'"
+        filtros.append(f"{atual}[c{k}]overlay=x={x}:y={y}:eval=frame:eof_action=pass:format=auto[o{k}]")
         atual = f"[o{k}]"
     filtros.append(f"{atual}format=yuv420p[saida]")
     return args + ["-filter_complex", ";".join(filtros), "-map", "[saida]", "-frames:v", str(b - a)]

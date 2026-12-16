@@ -27,6 +27,19 @@ class Transformacao:
 
 
 @dataclass
+class Mascara:
+    """Máscara do CapCut, nas coordenadas do clipe (antes de girar e posicionar na tela)."""
+    tipo: str                   # linha | espelho | circulo | retangulo
+    centro_x: float = 0.0       # em metades da largura do clipe
+    centro_y: float = 0.0       # em metades da altura do clipe, positivo = para cima
+    largura: float = 1.0        # fração da largura do clipe (círculo, retângulo)
+    altura: float = 1.0         # fração da altura do clipe (faixa do espelho, círculo, retângulo)
+    rotacao: float = 0.0        # graus, sentido horário
+    esmaecer: float = 0.0       # 0..1 (borda suave)
+    inverter: bool = False
+
+
+@dataclass
 class Midia:
     id: str
     caminho: str
@@ -54,12 +67,16 @@ class Clipe:
     recorte: tuple[float, float, float, float] | None = None   # x0, y0, x1, y1 (0..1)
     saturacao: float = 0.0      # ajuste do CapCut (-1..1); 0 = sem ajuste
     fundo: tuple[str, object] | None = None   # ("cor", "#rrggbb") | ("desfoque", 0..1)
+    mascara: Mascara | None = None
+    desfoque: float = 0.0       # efeito "Desfocar" do CapCut (0..1)
+    # keyframes que variam: propriedade da Transformacao -> [(µs desde o início do clipe, valor)]
+    animacao: dict[str, list[tuple[int, float]]] = field(default_factory=dict)
     nao_suportado: list[str] = field(default_factory=list)   # recursos que o motor ignora
 
     def precisa_compor(self) -> bool:
         """Algo neste clipe exige o caminho de composição (CPU)."""
         return (not self.transf.neutra() or self.recorte is not None or abs(self.saturacao) > 1e-6
-                or self.reverso)
+                or self.reverso or self.mascara is not None or self.desfoque > 0 or bool(self.animacao))
 
     @property
     def destino_fim(self) -> int:
