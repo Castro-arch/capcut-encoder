@@ -142,3 +142,14 @@ def quadros_de(video: str, w=W, h=H) -> np.ndarray:
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-f", "rawvideo", "-pix_fmt", "rgb24",
                           "-s", f"{w}x{h}", "-"], capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+
+
+def sondar(video: str) -> dict:
+    """Largura, altura, fps (arredondado) e número de quadros do vídeo de saída."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+                        "-show_entries", "stream=width,height,avg_frame_rate,nb_read_frames",
+                        "-of", "json", video], capture_output=True, text=True, check=True)
+    s = json.loads(r.stdout)["streams"][0]
+    num, den = (int(x) for x in s["avg_frame_rate"].split("/"))
+    return {"largura": s["width"], "altura": s["height"], "fps": round(num / den),
+            "quadros": int(s["nb_read_frames"])}

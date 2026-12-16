@@ -195,6 +195,109 @@ class TestApp(unittest.TestCase):
         self.assertEqual(t["offline"], [os.path.normpath("Z:/nao/existe.mp4")])
         shutil.rmtree(pasta)
 
+    # ---------- presets ----------
+    def test_preset_personalizado_muda_resolucao_e_fps(self):
+        novo = {"nome": "Teste 720p 24", "codec": "h264", "qualidade": "media",
+                "resolucao": "720", "fps": "24", "audio_kbps": 192}
+        pid = self.req("/api/presets/salvar", novo)["id"]
+        self.assertIn(pid, self.req("/api/estado")["presets"])
+        tid, = self.req("/api/adicionar", {"projeto": "curto", "timelines": ["principal"],
+                                           "preset": pid})["ids"]
+        self.req("/api/fila/iniciar", {})
+        t = self.esperar(tid, ("pronto", "erro"))
+        self.assertEqual(t["estado"], "pronto", t["mensagem"])
+        info = fb.sondar(t["saida"])
+        self.assertEqual((info["largura"], info["altura"]), (1200, 720))   # 320x192 com lado menor 720
+        self.assertEqual(info["fps"], 24)
+        self.assertEqual(info["quadros"], 3 * 24)
+        self.req(f"/api/presets/{pid}/apagar", {})
+        os.remove(t["saida"])                 # não atrapalha os nomes dos outros testes
+
+    def test_preset_invalido_e_embutido_sao_recusados(self):
+        for ruim in ({"nome": ""}, {"nome": "x", "resolucao": "999"}, {"nome": "x", "codec": "vp9"},
+                     {"nome": "H.264 alta qualidade"}, {"id": "h264", "nome": "outro nome"}):
+            with self.assertRaises(urllib.error.HTTPError, msg=ruim) as e:
+                self.req("/api/presets/salvar", ruim)
+            self.assertEqual(e.exception.code, 400)
+            self.assertTrue(json.load(e.exception)["erro"])
+
+    def test_apagar_preset_devolve_a_fila_para_o_padrao(self):
+        pid = self.req("/api/presets/salvar", {"nome": "Some depois", "codec": "hevc"})["id"]
+        self.req("/api/config", {"preset": pid})
+        tid, = self.req("/api/adicionar", {"projeto": "curto", "timelines": ["principal"]})["ids"]
+        self.assertEqual(self.serv.fila.pegar(tid)["preset"], pid)
+        self.req(f"/api/presets/{pid}/apagar", {})
+        self.assertEqual(self.serv.fila.pegar(tid)["preset"], "h264")
+        self.assertEqual(self.req("/api/estado")["config"]["preset"], "h264")
+        self.assertNotIn(pid, self.req("/api/estado")["presets"])
+
+    def test_config_nao_aceita_presets_sem_validacao(self):
+        self.req("/api/config", {"presets": {"x": {"nome": "sem validar"}}, "preset": "nao-existe"})
+        cfg = self.req("/api/estado")["config"]
+        self.assertNotIn("x", cfg["presets"])
+        self.assertNotEqual(cfg["preset"], "nao-existe")
+
+    # ---------- projetos vigiados ----------
+    def test_projeto_vigiado_entra_sozinho_depois_de_parar_de_mudar(self):
+        vigia = self.serv.vigia
+        self.req("/api/vigiar", {"projeto": "outro", "timelines": ["principal"], "preset": "hevc"})
+        self.assertIn("outro", self.req("/api/estado")["config"]["vigiados"])
+        t0 = time.time()
+        self.assertEqual(vigia.verificar(t0), [], "o estado de quando começou a vigiar não renderiza")
+
+        self._editar_no_capcut("outro")
+        self.assertEqual(vigia.verificar(t0 + 1), [], "acabou de mudar: espera o usuário parar")
+        self.assertEqual(vigia.verificar(t0 + 60), [])
+        ids = vigia.verificar(t0 + 125)
+        self.assertEqual(len(ids), 1)
+        t = self.serv.fila.pegar(ids[0])
+        self.assertEqual((t["projeto"], t["preset"]), ("outro", "hevc"))
+        self.assertEqual(vigia.verificar(t0 + 300), [], "a mesma mudança não entra duas vezes")
+
+        # mudou de novo com o trabalho ainda esperando: atualiza em vez de duplicar
+        self._editar_no_capcut("outro")
+        vigia.verificar(t0 + 400)
+        self.assertEqual(vigia.verificar(t0 + 530), ids)
+        self.assertEqual(len(self.serv.fila.todos()), 1)
+        self.assertFalse(self._trabalho(ids[0])["desatualizado"])
+
+        self.req("/api/vigiar/parar", {"projeto": "outro"})
+        self._editar_no_capcut("outro")
+        vigia.verificar(t0 + 600)
+        self.assertEqual(vigia.verificar(t0 + 900), [], "parou de vigiar")
+
+    def _editar_no_capcut(self, projeto):
+        arq = self.serv.biblioteca.timeline(projeto, "principal").arquivo
+        with open(arq, encoding="utf-8") as f:
+            j = json.load(f)
+        j["duration"] += 1
+        time.sleep(1.1)                       # a assinatura usa a data em segundos
+        with open(arq, "w", encoding="utf-8") as f:
+            json.dump(j, f)
+
+    # ---------- iniciar com o Windows ----------
+    def test_iniciar_com_o_windows(self):
+        import winreg
+        from app import inicializacao
+        chave = r"Software\CapcutEncoderTestes\Run"
+        self.serv.chave_inicializacao = chave
+        try:
+            self.assertFalse(self.req("/api/config", {"iniciar_com_windows": True}) is None)
+            self.assertTrue(self.req("/api/estado")["config"]["iniciar_com_windows"])
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, chave) as k:
+                valor, _ = winreg.QueryValueEx(k, inicializacao.NOME)
+            self.assertIn("CapCut Encoder.pyw", valor)
+            self.assertTrue(valor.endswith("--minimizado"))
+            self.req("/api/config", {"iniciar_com_windows": False})
+            self.assertFalse(self.req("/api/estado")["config"]["iniciar_com_windows"])
+        finally:
+            self.serv.chave_inicializacao = inicializacao.CHAVE
+            for k in (chave, r"Software\CapcutEncoderTestes"):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
+                except OSError:
+                    pass
+
     def _trabalho(self, tid):
         return next(t for t in self.req("/api/estado")["trabalhos"] if t["id"] == tid)
 
