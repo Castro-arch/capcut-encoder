@@ -40,6 +40,9 @@ class Biblioteca:
             raise KeyError(nome_projeto)
         return p
 
+    def timelines(self, nome_projeto: str) -> list[leitor.InfoTimeline]:
+        return leitor.listar_timelines(self.pasta(nome_projeto))
+
     def timeline(self, nome_projeto: str, tl_id: str) -> leitor.InfoTimeline:
         for t in leitor.listar_timelines(self.pasta(nome_projeto)):
             if t.id == tl_id:

@@ -20,7 +20,11 @@ async function api(caminho, corpo) {
     op.body = JSON.stringify(corpo);
   }
   const r = await fetch(caminho, op);
-  if (!r.ok) throw new Error(`${r.status} ${caminho}`);
+  if (!r.ok) {
+    let msg = `${r.status} ${caminho}`;
+    try { msg = (await r.json()).erro || msg; } catch { /* sem corpo */ }
+    throw new Error(msg);
+  }
   return r.json();
 }
 const comToken = (url) => url + (url.includes("?") ? "&" : "?") + "t=" + TOKEN;
@@ -88,7 +92,11 @@ const ICONE = {
   continuar: '<path class="cheio" d="M8 5v14l11-7z"/>',
   alca: '<circle cx="8" cy="6" r="2"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/><circle cx="16" cy="18" r="2"/>',
   filme: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18M8 5v4M16 5v4"/>',
+  olho: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
 };
+const presetDe = (id) => st.presets[id] || st.presets.h264 || { nome: "", resumo: "" };
+const vigiado = (projeto) => (st.config.vigiados || {})[projeto];
+function minutos(s) { const m = Math.round(s / 60); return m === 1 ? "1 min" : `${m} min`; }
 function nomeTrabalho(t) { return t.timeline === "Principal" ? t.projeto : t.timeline; }
 function curtoProjeto(nome) { return nome.replace(/^Aulas \d{4}-\d\d-\d\d - /, "Aulas · ").replace(/^\d{8} - /, ""); }
 
@@ -112,7 +120,9 @@ function desenharProjetos() {
     const item = el("button", "item-nav" + (p.nome === st.projetoSel ? " ativo" : ""));
     item.type = "button";
     item.title = p.nome;
-    item.append(svg(ICONE.filme), el("span", "nome", curtoProjeto(p.nome)));
+    const vig = vigiado(p.nome);
+    item.append(svg(vig ? ICONE.olho : ICONE.filme), el("span", "nome", curtoProjeto(p.nome)));
+    if (vig) item.title += " (vigiado: entra na fila sozinho quando muda)";
     if (projetoTemProblema(p)) {
       const pt = el("span", "ponto laranja");
       pt.title = "Mídia offline";
@@ -133,7 +143,38 @@ function desenharAdicionar() {
   if (!p) { raiz.replaceChildren(); $("#sel-projeto-sub").textContent = ""; atualizarBotaoAdicionar(); return; }
   $("#sel-projeto-sub").textContent = `${plural(p.timelines.length, "timeline", "timelines")} · editado ${quando(p.modificado)}`;
   raiz.replaceChildren(...p.timelines.map((t) => linhaTimeline(p, t)));
+  desenharVigia(p);
   atualizarBotaoAdicionar();
+}
+
+function desenharVigia(p) {
+  const v = vigiado(p.nome);
+  const espera = minutos(st.config.vigiar_espera_s || 120);
+  $("#cfg-vigiar").checked = !!v;
+  if (v) {
+    const nomes = p.timelines.filter((t) => v.timelines.includes(t.id)).map((t) => t.nome);
+    $("#vigia-txt").textContent = `Vigiando ${nomes.length === 1 ? nomes[0] : plural(nomes.length, "timeline", "timelines")} em ${presetDe(v.preset).nome}. `
+      + `Quando você mexer no CapCut e parar por ${espera}, entra na fila sozinho.`;
+  } else {
+    $("#vigia-txt").textContent = `Ligado, as timelines marcadas entram na fila sozinhas ${espera} depois que você para de editar no CapCut.`;
+  }
+}
+
+async function alternarVigia(ligar) {
+  const p = st.projetos.find((x) => x.nome === st.projetoSel);
+  if (!p) return;
+  try {
+    if (ligar) {
+      const marcadas = [...(st.selecionados.get(p.nome) || [])];
+      await api("/api/vigiar", { projeto: p.nome, timelines: marcadas, preset: $("#sel-preset").value });
+    } else {
+      await api("/api/vigiar/parar", { projeto: p.nome });
+    }
+  } finally {
+    await sincronizar();
+    desenharProjetos();
+    desenharAdicionar();
+  }
 }
 
 function linhaTimeline(p, t) {
@@ -156,7 +197,7 @@ function linhaTimeline(p, t) {
   linha.append(cx, marca, texto);
   linha.title = t.nome;
 
-  const preencher = () => {
+  let preencher = () => {
     const d = st.detalhes.get(chave), r = st.relatorios.get(chave);
     sub.replaceChildren();
     const partes = [];
@@ -173,6 +214,12 @@ function linhaTimeline(p, t) {
     }
     sep(); sub.append("fiel");
   };
+  const v = vigiado(p.nome);
+  if (v && v.timelines.includes(t.id)) {
+    const s = el("span", "selo-vigia", " · vigiada");
+    const antes = preencher;
+    preencher = () => { antes(); sub.append(s); };
+  }
   if (!st.detalhes.has(chave)) api(`/api/detalhes?p=${enc(p.nome)}&tl=${enc(t.id)}`).then((d) => { st.detalhes.set(chave, d); preencher(); }).catch(() => {});
   if (!st.relatorios.has(chave)) api(`/api/relatorio?p=${enc(p.nome)}&tl=${enc(t.id)}`).then((r) => {
     st.relatorios.set(chave, r); preencher();
@@ -336,7 +383,9 @@ function linhaFila(t) {
     li.append(b);
   }
   if (t.resumo_avisos?.length) li.append(botaoAvisos(t));
-  li.append(el("span", "pilula", (st.presets[t.preset] || t.preset).split(" ")[0]));
+  const pil = el("span", "pilula", presetDe(t.preset).resumo);
+  pil.title = presetDe(t.preset).nome;
+  li.append(pil);
   li.append(botaoMenu(t));
   return li;
 }
@@ -470,7 +519,7 @@ function desenharAtual(t) {
   $("#atual-titulo").textContent = nomeTrabalho(t);
   $("#atual-titulo").title = `${t.projeto} · ${t.timeline}`;
   $("#atual-meta").textContent = [t.timeline !== "Principal" ? curtoProjeto(t.projeto) : "", resolucao(t.largura, t.altura),
-    fpsTxt(t.fps), (st.presets[t.preset] || "").split(" ")[0], duracao(t.duracao_s)].filter(Boolean).join(" · ");
+    fpsTxt(t.fps), presetDe(t.preset).resumo, duracao(t.duracao_s)].filter(Boolean).join(" · ");
   const pct = Math.round((t.fracao || 0) * 1000) / 10;
   $("#atual-barra").style.width = pct + "%";
   $("#atual-barra-caixa").setAttribute("aria-valuenow", Math.round(pct));
@@ -590,8 +639,11 @@ async function sincronizar() {
 function preencherConfig() {
   const c = st.config;
   const sel = $("#sel-preset");
-  if (!sel.options.length) for (const [k, v] of Object.entries(st.presets)) sel.append(new Option(v.split(" (")[0], k));
-  sel.value = c.preset;
+  sel.replaceChildren(...Object.entries(st.presets).map(([k, v]) => new Option(v.nome, k)),
+    new Option("Gerenciar presets…", "__gerenciar"));
+  sel.value = c.preset in st.presets ? c.preset : "h264";
+  $("#cfg-windows").checked = !!c.iniciar_com_windows;
+  $("#cfg-espera").value = String(c.vigiar_espera_s || 120);
   $("#pasta-saida").textContent = pastaCurta(c.pasta_saida || "");
   $("#btn-pasta").title = `Salvar em: ${c.pasta_saida} (clique para trocar)`;
   $("#cfg-iniciar").checked = !!c.iniciar_ao_adicionar;
@@ -648,6 +700,8 @@ function conectarEventos() {
   es.addEventListener("fila", (ev) => { st.fila = JSON.parse(ev.data); atualizarTopo(); });
   es.addEventListener("removido", (ev) => { st.trabalhos.delete(JSON.parse(ev.data).id); desenharTudo(); });
   es.addEventListener("ordem", sincronizar);
+  es.addEventListener("presets", (ev) => { st.presets = JSON.parse(ev.data); preencherConfig(); desenharTudo(); desenharListaPresets(); });
+  es.addEventListener("config", (ev) => { st.config = JSON.parse(ev.data); preencherConfig(); desenharProjetos(); desenharAdicionar(); });
 }
 
 async function atualizarPlaca() {
@@ -660,6 +714,96 @@ async function atualizarPlaca() {
   $("#placa-pct").textContent = uso + "%";
   $("#placa-barra").style.width = uso + "%";
   $("#placa-txt").textContent = d.codificador > 0 ? `${d.nome} · codificador ${d.codificador}%` : `${d.nome} · livre`;
+}
+
+// ================================================================ presets
+let editandoPreset = null;      // id do preset em edição (null = novo)
+
+function abrirPresets() {
+  fecharEditorPreset();
+  desenharListaPresets();
+  $("#dlg-presets").showModal();
+}
+
+function desenharListaPresets() {
+  const raiz = $("#lista-presets");
+  if (!raiz) return;
+  raiz.replaceChildren(...Object.entries(st.presets).map(([id, p]) => {
+    const li = el("div", "linha-item preset-linha");
+    const tx = el("div", "texto-item");
+    tx.append(el("div", "nome-item", p.nome),
+      el("div", "meta-item", `${p.resumo} · qualidade ${({ maxima: "máxima", alta: "alta", media: "média", leve: "leve" })[p.qualidade]} · áudio ${p.audio_kbps} kbps${p.embutido ? " · vem no app" : ""}`));
+    li.append(tx);
+    const acoes = el("div", "acoes-preset");
+    const botao = (texto, fn, cls = "link") => { const b = el("button", cls, texto); b.type = "button"; b.addEventListener("click", fn); acoes.append(b); };
+    if (!p.embutido) botao("Editar", () => editarPreset(id));
+    botao("Duplicar", () => editarPreset(id, true));
+    if (!p.embutido) botao("Apagar", () => apagarPreset(id, p.nome), "link perigo");
+    li.append(acoes);
+    return li;
+  }));
+}
+
+function editarPreset(id, duplicar = false) {
+  const base = id ? st.presets[id] : { nome: "", codec: "h264", qualidade: "alta", resolucao: "original", fps: "original", audio_kbps: 320 };
+  editandoPreset = duplicar ? null : id;
+  $("#editor-titulo").textContent = duplicar ? "Novo preset (cópia)" : id ? "Editar preset" : "Novo preset";
+  $("#pr-nome").value = duplicar ? `${base.nome} (cópia)`.slice(0, 60) : base.nome;
+  $("#pr-codec").value = base.codec;
+  $("#pr-qualidade").value = base.qualidade;
+  $("#pr-resolucao").value = base.resolucao;
+  $("#pr-fps").value = base.fps;
+  $("#pr-audio").value = String(base.audio_kbps);
+  $("#pr-erro").textContent = "";
+  $("#lista-presets").hidden = true;
+  $("#presets-acoes").hidden = true;
+  $("#editor-preset").hidden = false;
+  $("#pr-nome").focus();
+  $("#pr-nome").select();
+}
+
+function fecharEditorPreset() {
+  editandoPreset = null;
+  $("#editor-preset").hidden = true;
+  $("#lista-presets").hidden = false;
+  $("#presets-acoes").hidden = false;
+}
+
+async function salvarPreset() {
+  const dados = {
+    nome: $("#pr-nome").value, codec: $("#pr-codec").value, qualidade: $("#pr-qualidade").value,
+    resolucao: $("#pr-resolucao").value, fps: $("#pr-fps").value, audio_kbps: Number($("#pr-audio").value),
+  };
+  if (editandoPreset) dados.id = editandoPreset;
+  try {
+    const r = await api("/api/presets/salvar", dados);
+    st.presets = r.presets;
+    preencherConfig();
+    desenharListaPresets();
+    fecharEditorPreset();
+  } catch (e) {
+    $("#pr-erro").textContent = e.message;
+  }
+}
+
+async function apagarPreset(id, nome) {
+  const naFila = [...st.trabalhos.values()].filter((t) => t.preset === id && (t.estado === "espera" || t.estado === "erro")).length;
+  $("#conf-titulo").textContent = `Apagar "${nome}"?`;
+  $("#conf-texto").textContent = naFila
+    ? `${plural(naFila, "vídeo na fila usa", "vídeos na fila usam")} este preset e ${naFila === 1 ? "vai" : "vão"} passar para H.264 alta qualidade.`
+    : "Os vídeos que já ficaram prontos não mudam.";
+  $("#conf-sim").textContent = "Apagar preset";
+  const d = $("#dlg-confirmar");
+  d.returnValue = "";
+  d.showModal();
+  const resp = await new Promise((r) => d.addEventListener("close", () => r(d.returnValue), { once: true }));
+  $("#conf-titulo").textContent = "Cancelar render?";
+  $("#conf-sim").textContent = "Cancelar render";
+  if (resp !== "sim") return;
+  const r = await api(`/api/presets/${id}/apagar`, {});
+  st.presets = r.presets;
+  await sincronizar();
+  desenharListaPresets();
 }
 
 // ================================================================ início
@@ -676,7 +820,21 @@ $("#btn-limpar").addEventListener("click", () => api("/api/fila/limpar", {}).the
 $("#btn-nao-desligar").addEventListener("click", () => api("/api/desligamento/cancelar", {}));
 $("#btn-config").addEventListener("click", () => $("#dlg-config").showModal());
 $("#nome-cancelar").addEventListener("click", () => $("#dlg-nome").close("cancelar"));
-$("#sel-preset").addEventListener("change", (e) => salvarConfig({ preset: e.target.value }));
+$("#sel-preset").addEventListener("change", (e) => {
+  if (e.target.value === "__gerenciar") {
+    e.target.value = st.config.preset;
+    abrirPresets();
+    return;
+  }
+  salvarConfig({ preset: e.target.value });
+});
+$("#cfg-vigiar").addEventListener("change", (e) => alternarVigia(e.target.checked));
+$("#cfg-windows").addEventListener("change", (e) => salvarConfig({ iniciar_com_windows: e.target.checked }));
+$("#cfg-espera").addEventListener("change", (e) => salvarConfig({ vigiar_espera_s: Number(e.target.value) }).then(desenharAdicionar));
+$("#btn-presets").addEventListener("click", () => { $("#dlg-config").close(); abrirPresets(); });
+$("#pr-novo").addEventListener("click", () => editarPreset(null));
+$("#pr-cancelar").addEventListener("click", () => fecharEditorPreset());
+$("#pr-salvar").addEventListener("click", salvarPreset);
 $("#cfg-iniciar").addEventListener("change", (e) => salvarConfig({ iniciar_ao_adicionar: e.target.checked }));
 $("#cfg-notificar").addEventListener("change", (e) => salvarConfig({ notificar: e.target.checked }));
 $("#cfg-desligar").addEventListener("change", (e) => salvarConfig({ desligar_ao_terminar: e.target.checked }));

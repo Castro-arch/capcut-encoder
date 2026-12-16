@@ -13,20 +13,15 @@ import time
 
 from motor import leitor
 from motor.executor import Controle, ErroRender, renderizar
-from motor.planejador import Codificacao, planejar
+from motor.planejador import planejar
 from motor.verificador import verificar
 
+from . import presets
 from .fila import Fila
 
 log = logging.getLogger("encoder")
 _SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _OCIOSO = 0x00000040
-
-PRESETS = {
-    "h264": {"nome": "H.264 alta qualidade", "codec": "h264_nvenc"},
-    "hevc": {"nome": "H.265 (arquivo 2,5x menor)", "codec": "hevc_nvenc"},
-}
-
 
 def assinatura(arquivo: str) -> str:
     try:
@@ -245,6 +240,8 @@ class Trabalhador:
             info = leitor.InfoTimeline(t["timeline_id"], t["timeline"], t["copia"])
             tl = leitor.ler_timeline(t["pasta_projeto"], info)
             rel = verificar(tl)
+            preset = presets.pegar(t["preset"], self.fila.config()["presets"])
+            presets.aplicar_formato(tl, preset)
             self.fila.atualizar(tid, avisos=rel.avisos, offline=rel.midia_offline,
                                 duracao_s=tl.duracao / 1e6, largura=tl.largura, altura=tl.altura,
                                 fps=float(tl.fps))
@@ -253,7 +250,7 @@ class Trabalhador:
             if not rel.pode_renderizar:
                 raise ErroRender(f"Mídia offline ({len(rel.midia_offline)} arquivo(s)). "
                                  f"Primeiro: {rel.midia_offline[0]}")
-            cod = Codificacao(codec=PRESETS.get(t["preset"], PRESETS["h264"])["codec"])
+            cod = presets.codificacao(preset)
             pasta = self.pasta_pecas(tid)
             self.fila.atualizar(tid, etapa="planejando")
             self._mudou(tid)

@@ -113,6 +113,10 @@
       <button type="button" class="opcao" id="btn-pasta"><span>Salvar em</span><span id="pasta-saida" class="suave corta"></span></button>
       <label class="opcao">Começar na hora<input type="checkbox" role="switch" id="cfg-iniciar" class="interruptor"></label>
     </div>
+    <div class="grupo-opcoes">
+      <label class="opcao">Vigiar este projeto<input type="checkbox" role="switch" id="cfg-vigiar" class="interruptor"></label>
+    </div>
+    <p id="vigia-txt" class="fraco mini-txt dica"></p>
     <div class="cresce"></div>
     <button id="btn-adicionar" class="btn-branco largo" type="button" disabled>Escolha as timelines</button>
   </aside>
@@ -126,9 +130,45 @@
     <div class="grupo-opcoes">
       <label class="opcao">Avisar quando um vídeo ficar pronto<input type="checkbox" role="switch" id="cfg-notificar" class="interruptor"></label>
       <label class="opcao">Desligar o PC quando a fila terminar<input type="checkbox" role="switch" id="cfg-desligar" class="interruptor"></label>
+      <label class="opcao">Iniciar com o Windows<input type="checkbox" role="switch" id="cfg-windows" class="interruptor"></label>
+      <label class="opcao">Projeto vigiado entra na fila depois de parado por
+        <select id="cfg-espera">
+          <option value="60">1 min</option><option value="120">2 min</option>
+          <option value="300">5 min</option><option value="600">10 min</option>
+        </select>
+      </label>
+      <button type="button" class="opcao" id="btn-presets"><span>Presets de exportação</span><span class="suave">Gerenciar</span></button>
     </div>
     <p class="fraco pequeno">Fechar a janela não para os renders: o app continua no ícone perto do relógio.</p>
     <div class="dialogo-acoes"><button class="btn-branco" value="ok">Fechar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-presets" class="dialogo largo">
+  <form method="dialog" id="form-presets">
+    <h2>Presets de exportação</h2>
+    <div id="lista-presets" class="lista cartao"></div>
+    <div id="editor-preset" class="editor" hidden>
+      <h3 id="editor-titulo">Novo preset</h3>
+      <label class="campo-rotulo">Nome<input id="pr-nome" class="campo" type="text" maxlength="60" autocomplete="off"></label>
+      <div class="grupo-opcoes">
+        <label class="opcao">Codec<select id="pr-codec"><option value="h264">H.264 (toca em tudo)</option><option value="hevc">H.265 (arquivo menor)</option></select></label>
+        <label class="opcao">Qualidade<select id="pr-qualidade"><option value="maxima">Máxima</option><option value="alta">Alta</option><option value="media">Média</option><option value="leve">Leve</option></select></label>
+        <label class="opcao">Resolução<select id="pr-resolucao"><option value="original">Igual ao projeto</option><option value="2160">4K (2160p)</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
+        <label class="opcao">Quadros por segundo<select id="pr-fps"><option value="original">Igual ao projeto</option><option value="24">24</option><option value="25">25</option><option value="30">30</option><option value="50">50</option><option value="60">60</option></select></label>
+        <label class="opcao">Áudio<select id="pr-audio"><option value="128">128 kbps</option><option value="192">192 kbps</option><option value="256">256 kbps</option><option value="320">320 kbps</option></select></label>
+      </div>
+      <p class="fraco mini-txt">A resolução vale para o lado menor: um reel vertical em 1080p sai 1080×1920.</p>
+      <p id="pr-erro" class="erro-txt" role="alert"></p>
+      <div class="dialogo-acoes">
+        <button class="link" type="button" id="pr-cancelar">Cancelar</button>
+        <button class="btn-branco" type="button" id="pr-salvar">Salvar preset</button>
+      </div>
+    </div>
+    <div class="dialogo-acoes" id="presets-acoes">
+      <button class="link" type="button" id="pr-novo">Novo preset</button>
+      <button class="btn-branco" value="ok">Fechar</button>
+    </div>
   </form>
 </dialog>
 

@@ -208,6 +208,17 @@ button.opcao:hover { background: #292929; }
 .menu button.perigo { color: var(--erro); }
 .menu hr { border: 0; border-top: 1px solid var(--borda-forte); margin: 4px 6px; }
 .dialogo { background: var(--painel); color: var(--texto); border: 1px solid var(--borda-forte); border-radius: 20px; padding: 22px; width: min(520px, 90vw); }
+.dialogo.largo { width: min(600px, 92vw); }
+.dialogo h3 { font-size: 14px; font-weight: 600; margin: 18px 0 10px; }
+.dialogo .lista { max-height: 300px; overflow-y: auto; }
+.editor { display: flex; flex-direction: column; gap: 10px; }
+.campo-rotulo { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--fraco); }
+.campo-rotulo .campo { color: var(--texto); font-size: 14px; }
+.erro-txt { color: var(--erro); font-size: 12px; min-height: 1em; margin: 0 !important; }
+.dica { margin: -8px 4px 0; }
+.dica:empty { display: none; }
+.selo-vigia { font-size: 11px; color: var(--verde-txt); }
+.preset-linha .acoes-preset { display: flex; gap: 14px; padding-right: 10px; }
 .dialogo::backdrop { background: rgba(0,0,0,.55); }
 .dialogo h2 { font-size: 16px; font-weight: 600; margin-bottom: 14px; }
 .dialogo p { margin-top: 12px; }
@@ -222,3 +233,4 @@ button.opcao:hover { background: #292929; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: #2c2c2c; border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.link.perigo { color: var(--erro); }

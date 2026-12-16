@@ -47,7 +47,12 @@ CONFIG_PADRAO = {
     "iniciar_ao_adicionar": True,
     "desligar_ao_terminar": False,
     "notificar": True,
+    "presets": {},              # presets criados pelo usuário: {id: {...}}
+    "vigiados": {},             # {projeto: {"timelines": [ids], "preset": id, "vistos": {id: assinatura}}}
+    "vigiar_espera_s": 120,     # quanto tempo o projeto precisa ficar parado para renderizar sozinho
 }
+# chaves que a interface não grava direto em /api/config (têm rotas próprias, com validação)
+CONFIG_INTERNA = ("presets", "vigiados")
 
 
 class Fila:

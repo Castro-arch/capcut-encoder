@@ -94,10 +94,12 @@ def main():
     log.info("iniciado em %s", url)
 
     servico.abrir_janela = lambda: abrir_janela(url, a.pasta_dados)
+    servico.vigia.comecar()
     bandeja = None
 
     def sair():
         log.info("saindo")
+        servico.vigia.encerrar()
         servico.trabalhador.encerrar()
         if bandeja:
             bandeja.fechar()
